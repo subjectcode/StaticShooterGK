@@ -6,6 +6,8 @@ public class CharacterMovement : MonoBehaviour
 {
     Rigidbody rb;
     Animator animator;
+    Animator animatorNormal;
+    Animator animatorAmongUs;
 
     public CameraMovement cameraMovement;
     public Transform senjata;
@@ -16,7 +18,7 @@ public class CharacterMovement : MonoBehaviour
     public GameObject peluruPrefab;
     public GameObject peluruBesarPrefab;
 
-    // Model karakter & 4 model senjata upgrade (Lv.1 Pistol -> Lv.2 SMG -> Lv.3 AK-47 -> Lv.4 Sculk)
+    // Model karakter (Normal Berbaju & Secret Skin Among Us) + 4 model senjata upgrade
     public GameObject modelPlayer;
     public GameObject modelAmongUs;
     public GameObject[] daftarModelSenjata;
@@ -27,18 +29,18 @@ public class CharacterMovement : MonoBehaviour
     public float rotationSpeed = 14f;
     public float batasGerakX = 7.5f;
 
-    // Pengaturan senjata awal (Level 1 = Pistol Semi-Auto)
-    public float fireRate = 0.26f;
+    // Pengaturan senjata awal (Level 1 = Pistol M1911)
+    public float fireRate = 0.30f;
     public float bulletSpeed = 58f;
     public int bulletDamage = 30;
     public int maxAmmo = 12;
-    public float reloadTime = 1.15f;
+    public float reloadTime = 1.2f;
     public float cooldownTembakBesar = 4f;
-    public bool fullAuto = false;
+    public bool fullAuto = true;
 
     // Sistem Upgrade Senjata (tukar poin dengan tombol U)
     public int levelSenjata = 1;
-    public string namaSenjata = "PISTOL";
+    public string namaSenjata = "PISTOL M1911 (LV.1)";
     public int[] biayaUpgrade = { 80, 180, 320 };
 
     private bool isGrounded = true;
@@ -46,15 +48,31 @@ public class CharacterMovement : MonoBehaviour
     private float cooldownTembak = 0f;
     private float waktuTembakBesarSiap = 0f;
     private bool isReloading = false;
+    private float mulaiReloadTime = 0f;
     private float selesaiReload = 0f;
     private float muzzleTimer = 0f;
     private bool modeOverdrive = false;
     private Vector3 senjataBaseScale = Vector3.one;
 
+    // Referensi Magazine aktif untuk animasi lepas-pasang saat reload
+    private Transform magAktif;
+    private Vector3 magPosisiAsli;
+
     void Start()
     {
         rb = GetComponent<Rigidbody>();
         animator = GetComponent<Animator>();
+
+        if (modelPlayer != null)
+        {
+            modelPlayer.SetActive(true);
+            animatorNormal = modelPlayer.GetComponentInChildren<Animator>();
+        }
+        if (modelAmongUs != null)
+        {
+            animatorAmongUs = modelAmongUs.GetComponentInChildren<Animator>();
+            modelAmongUs.SetActive(false);
+        }
 
         if (senjata != null)
         {
@@ -63,8 +81,6 @@ public class CharacterMovement : MonoBehaviour
         TerapkanStatSenjata(1);
         currentAmmo = maxAmmo;
 
-        if (modelPlayer != null) modelPlayer.SetActive(true);
-        if (modelAmongUs != null) modelAmongUs.SetActive(false);
         if (muzzleFlash != null) muzzleFlash.SetActive(false);
 
         UpdateInfoSenjata();
@@ -94,13 +110,11 @@ public class CharacterMovement : MonoBehaviour
             senjata.localScale = Vector3.Lerp(senjata.localScale, senjataBaseScale, Time.deltaTime * 10f);
         }
 
-        // Upgrade senjata pakai tombol U jika poin cukup
         if (Input.GetKeyDown(KeyCode.U))
         {
             CobaUpgradeSenjata();
         }
 
-        // Lompat dengan Space
         if (Input.GetKeyDown(KeyCode.Space) && isGrounded)
         {
             rb.velocity = new Vector3(rb.velocity.x, 0f, rb.velocity.z);
@@ -108,14 +122,12 @@ public class CharacterMovement : MonoBehaviour
             isGrounded = false;
         }
 
-        // Reload dengan R
         if (isReloading)
         {
+            AnimasiReloadMagazin();
             if (Time.time >= selesaiReload)
             {
-                isReloading = false;
-                currentAmmo = maxAmmo;
-                if (animator != null) animator.SetBool("isReloading", false);
+                SelesaiReload();
             }
         }
         else
@@ -149,7 +161,7 @@ public class CharacterMovement : MonoBehaviour
         }
 
         bool isMoving = moveX != 0;
-        if (animator != null) animator.SetBool("isMoving", isMoving);
+        SetAnimBool("isMoving", isMoving);
 
         if (cameraMovement != null)
         {
@@ -173,7 +185,6 @@ public class CharacterMovement : MonoBehaviour
         float jedaTembak = modeOverdrive ? fireRate * 0.65f : fireRate;
         int damageAktif = modeOverdrive ? Mathf.RoundToInt(bulletDamage * 1.4f) : bulletDamage;
 
-        // Klik kiri tahan selalu menembak lancar sampai ammo habis sesuai kecepatan senjata
         if (Input.GetMouseButton(0) && cooldownTembak <= 0f)
         {
             if (currentAmmo <= 0)
@@ -186,7 +197,7 @@ public class CharacterMovement : MonoBehaviour
             currentAmmo--;
             TembakPeluru(peluruPrefab, bulletSpeed, damageAktif, false);
 
-            if (cameraMovement != null) cameraMovement.TambahRecoil(fullAuto ? 0.8f : 1.2f);
+            if (cameraMovement != null) cameraMovement.TambahRecoil(0.8f);
             if (animator != null) animator.SetTrigger("shootTrigger");
 
             if (currentAmmo <= 0)
@@ -195,7 +206,6 @@ public class CharacterMovement : MonoBehaviour
             }
         }
 
-        // Bom area (Klik Kanan)
         if (Input.GetMouseButtonDown(1) && Time.time >= waktuTembakBesarSiap)
         {
             waktuTembakBesarSiap = Time.time + cooldownTembakBesar;
@@ -231,8 +241,41 @@ public class CharacterMovement : MonoBehaviour
     void MulaiReload()
     {
         isReloading = true;
+        mulaiReloadTime = Time.time;
         selesaiReload = Time.time + reloadTime;
-        if (animator != null) animator.SetBool("isReloading", true);
+        SetAnimBool("isReloading", true);
+    }
+
+    void SelesaiReload()
+    {
+        isReloading = false;
+        currentAmmo = maxAmmo;
+        if (magAktif != null) magAktif.localPosition = magPosisiAsli;
+        SetAnimBool("isReloading", false);
+    }
+
+    void AnimasiReloadMagazin()
+    {
+        if (magAktif == null) return;
+        float t = Mathf.Clamp01((Time.time - mulaiReloadTime) / Mathf.Max(0.01f, reloadTime));
+
+        // 0..0.38: magazin turun keluar; 0.38..0.68: ganti magazin; 0.68..1.0: magazin masuk kembali
+        float turun = 0f;
+        if (t < 0.38f)
+        {
+            turun = t / 0.38f;
+        }
+        else if (t < 0.68f)
+        {
+            turun = 1f;
+        }
+        else
+        {
+            turun = 1f - ((t - 0.68f) / 0.32f);
+        }
+
+        // Di local space model senjata (yang diputar X=-90), arah bawah adalah sumbu Z lokal
+        magAktif.localPosition = magPosisiAsli + new Vector3(0f, 0f, -0.32f * turun);
     }
 
     public int BiayaUpgradeBerikutnya()
@@ -242,7 +285,7 @@ public class CharacterMovement : MonoBehaviour
         {
             return biayaUpgrade[idx];
         }
-        return -1; // Sudah level MAX
+        return -1;
     }
 
     public void CobaUpgradeSenjata()
@@ -252,11 +295,12 @@ public class CharacterMovement : MonoBehaviour
 
         if (GameManager.instance.PakaiPoinUpgrade(biaya))
         {
+            if (magAktif != null) magAktif.localPosition = magPosisiAsli;
             TerapkanStatSenjata(levelSenjata + 1);
             currentAmmo = maxAmmo;
             isReloading = false;
             cooldownTembak = 0f;
-            if (animator != null) animator.SetBool("isReloading", false);
+            SetAnimBool("isReloading", false);
             if (senjata != null) senjata.localScale = senjataBaseScale * 1.15f;
             GameManager.instance.TampilkanPesan("UPGRADE SUKSES: " + namaSenjata + "!", 2.5f);
             UpdateInfoSenjata();
@@ -270,17 +314,16 @@ public class CharacterMovement : MonoBehaviour
     void TerapkanStatSenjata(int level)
     {
         levelSenjata = level;
-
         float jarakUjungLaras = 0.78f;
 
         if (level == 1)
         {
-            namaSenjata = "PISTOL (LV.1)";
+            namaSenjata = "PISTOL M1911 (LV.1)";
             fullAuto = true;
             fireRate = 0.30f;
             bulletDamage = 30;
             maxAmmo = 12;
-            jarakUjungLaras = 0.78f;
+            jarakUjungLaras = 0.72f;
         }
         else if (level == 2)
         {
@@ -315,7 +358,7 @@ public class CharacterMovement : MonoBehaviour
             titikTembak.localPosition = new Vector3(0f, 0.04f, jarakUjungLaras);
         }
 
-        // Ganti model 3D senjata sesuai level upgrade
+        magAktif = null;
         if (daftarModelSenjata != null && daftarModelSenjata.Length > 0)
         {
             int idxAktif = Mathf.Clamp(level - 1, 0, daftarModelSenjata.Length - 1);
@@ -323,10 +366,34 @@ public class CharacterMovement : MonoBehaviour
             {
                 if (daftarModelSenjata[i] != null)
                 {
-                    daftarModelSenjata[i].SetActive(i == idxAktif);
+                    bool aktif = (i == idxAktif);
+                    daftarModelSenjata[i].SetActive(aktif);
+                    if (aktif)
+                    {
+                        magAktif = CariMagazine(daftarModelSenjata[i].transform);
+                        if (magAktif != null) magPosisiAsli = magAktif.localPosition;
+                    }
                 }
             }
         }
+    }
+
+    Transform CariMagazine(Transform root)
+    {
+        if (root.name.Contains("Magazine")) return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform f = CariMagazine(root.GetChild(i));
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    void SetAnimBool(string param, bool val)
+    {
+        if (animator != null) animator.SetBool(param, val);
+        if (animatorNormal != null && animatorNormal.gameObject.activeInHierarchy) animatorNormal.SetBool(param, val);
+        if (animatorAmongUs != null && animatorAmongUs.gameObject.activeInHierarchy) animatorAmongUs.SetBool(param, val);
     }
 
     public void BukaSkinAmongUs()
