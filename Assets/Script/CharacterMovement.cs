@@ -198,7 +198,7 @@ public class CharacterMovement : MonoBehaviour
             TembakPeluru(peluruPrefab, bulletSpeed, damageAktif, false);
 
             if (cameraMovement != null) cameraMovement.TambahRecoil(0.8f);
-            if (animator != null) animator.SetTrigger("shootTrigger");
+            SetAnimTrigger("shootTrigger");
 
             if (currentAmmo <= 0)
             {
@@ -213,7 +213,7 @@ public class CharacterMovement : MonoBehaviour
             TembakPeluru(peluruBesarPrefab, 36f, boomDmg, true);
 
             if (cameraMovement != null) cameraMovement.TambahRecoil(3.5f);
-            if (animator != null) animator.SetTrigger("shootTrigger");
+            SetAnimTrigger("shootTrigger");
         }
     }
 
@@ -394,6 +394,13 @@ public class CharacterMovement : MonoBehaviour
         if (animator != null) animator.SetBool(param, val);
         if (animatorNormal != null && animatorNormal.gameObject.activeInHierarchy) animatorNormal.SetBool(param, val);
         if (animatorAmongUs != null && animatorAmongUs.gameObject.activeInHierarchy) animatorAmongUs.SetBool(param, val);
+    }
+
+    void SetAnimTrigger(string param)
+    {
+        if (animator != null) animator.SetTrigger(param);
+        if (animatorNormal != null && animatorNormal.gameObject.activeInHierarchy) animatorNormal.SetTrigger(param);
+        if (animatorAmongUs != null && animatorAmongUs.gameObject.activeInHierarchy) animatorAmongUs.SetTrigger(param);
     }
 
     public void BukaSkinAmongUs()
