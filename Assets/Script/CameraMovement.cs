@@ -14,10 +14,12 @@ public class CameraMovement : MonoBehaviour
     float x = 0.0f;
     float y = 0.0f;
     float recoil = 0.0f;
+    CharacterMovement playerScript;
 
     void Start()
     {
         sensitivity = PlayerPrefs.GetFloat("MouseSensitivity", 3.0f);
+        playerScript = FindObjectOfType<CharacterMovement>();
 
         Vector3 angles = transform.eulerAngles;
         x = angles.y;
@@ -72,6 +74,10 @@ public class CameraMovement : MonoBehaviour
         {
             transform.position = posisiFPS.position;
             transform.rotation = rotation;
+            if (playerScript != null)
+            {
+                playerScript.UpdateSenjataFPP();
+            }
         }
         else if (target != null)
         {

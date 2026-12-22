@@ -21,6 +21,8 @@ public class CharacterMovement : MonoBehaviour
     // Model karakter (Normal Berbaju & Secret Skin Among Us) + 4 model senjata upgrade
     public GameObject modelPlayer;
     public GameObject modelAmongUs;
+    public Transform peganganNormal;
+    public Transform peganganAmongUs;
     public GameObject[] daftarModelSenjata;
 
     // Pengaturan gerak (seperti ACT5 & LA6)
@@ -53,6 +55,16 @@ public class CharacterMovement : MonoBehaviour
     private float muzzleTimer = 0f;
     private bool modeOverdrive = false;
     private Vector3 senjataBaseScale = Vector3.one;
+    private Vector3 senjataBasePos = new Vector3(0.42f, 1.42f, 0.78f);
+    private float recoilKickZ = 0f;
+    private float bodyShakeTimer = 0f;
+    private float timerStatusTembak = 0f;
+    private float fppBobTimer = 0f;
+    private float lastMoveX = 0f;
+    private bool lastModeFPS = false;
+
+    // Offset posisi senjata saat mode FPP (terlihat jelas di sudut kanan bawah kamera)
+    private Vector3 fppWeaponOffset = new Vector3(0.28f, -0.22f, 0.56f);
 
     // Referensi Magazine aktif untuk animasi lepas-pasang saat reload
     private Transform magAktif;
@@ -67,22 +79,27 @@ public class CharacterMovement : MonoBehaviour
         {
             modelPlayer.SetActive(true);
             animatorNormal = modelPlayer.GetComponentInChildren<Animator>();
+            if (peganganNormal == null) peganganNormal = CariTransform(modelPlayer.transform, "PeganganSenjata");
         }
         if (modelAmongUs != null)
         {
             animatorAmongUs = modelAmongUs.GetComponentInChildren<Animator>();
+            if (peganganAmongUs == null) peganganAmongUs = CariTransform(modelAmongUs.transform, "PeganganSenjata");
             modelAmongUs.SetActive(false);
         }
 
         if (senjata != null)
         {
-            senjataBaseScale = senjata.localScale;
+            senjataBaseScale = Vector3.one;
         }
+        reloadTime = 1.4f;
         TerapkanStatSenjata(1);
         currentAmmo = maxAmmo;
 
         if (muzzleFlash != null) muzzleFlash.SetActive(false);
 
+        lastModeFPS = (cameraMovement != null && cameraMovement.modeFPS);
+        UpdateVisibilitasModel();
         UpdateInfoSenjata();
     }
 
@@ -95,6 +112,11 @@ public class CharacterMovement : MonoBehaviour
         {
             cooldownTembak -= Time.deltaTime;
         }
+        if (timerStatusTembak > 0f)
+        {
+            timerStatusTembak -= Time.deltaTime;
+        }
+        SetAnimBool("isShooting", !isReloading && timerStatusTembak > 0f);
 
         if (muzzleTimer > 0f)
         {
@@ -105,9 +127,35 @@ public class CharacterMovement : MonoBehaviour
             }
         }
 
+        bool sedangFPS = (cameraMovement != null && cameraMovement.modeFPS);
+        if (sedangFPS != lastModeFPS)
+        {
+            lastModeFPS = sedangFPS;
+            UpdateVisibilitasModel();
+        }
+
         if (senjata != null)
         {
             senjata.localScale = Vector3.Lerp(senjata.localScale, senjataBaseScale, Time.deltaTime * 10f);
+            recoilKickZ = Mathf.Lerp(recoilKickZ, 0f, Time.deltaTime * 16f);
+        }
+
+        // Getaran halus pada tubuh karakter saat menembak (hanya saat TPS)
+        if (bodyShakeTimer > 0f)
+        {
+            bodyShakeTimer -= Time.deltaTime;
+            if (!sedangFPS)
+            {
+                float g = bodyShakeTimer * 0.35f;
+                Vector3 shake = new Vector3(Random.Range(-g, g), 0f, -g * 1.4f);
+                if (modelPlayer != null) modelPlayer.transform.localPosition = shake;
+                if (modelAmongUs != null) modelAmongUs.transform.localPosition = shake;
+            }
+        }
+        else if (!sedangFPS)
+        {
+            if (modelPlayer != null) modelPlayer.transform.localPosition = Vector3.zero;
+            if (modelAmongUs != null) modelAmongUs.transform.localPosition = Vector3.zero;
         }
 
         if (Input.GetKeyDown(KeyCode.U))
@@ -149,6 +197,7 @@ public class CharacterMovement : MonoBehaviour
             return;
 
         float moveX = Input.GetAxisRaw("Horizontal");
+        lastMoveX = moveX;
 
         Vector3 targetVelocity = new Vector3(moveX * moveSpeed, rb.velocity.y, 0f);
         rb.velocity = targetVelocity;
@@ -167,17 +216,129 @@ public class CharacterMovement : MonoBehaviour
         {
             Quaternion targetRot = Quaternion.Euler(0f, cameraMovement.currentYaw, 0f);
             rb.MoveRotation(Quaternion.Slerp(rb.rotation, targetRot, rotationSpeed * Time.fixedDeltaTime));
+        }
+    }
 
-            if (senjata != null)
+    void LateUpdate()
+    {
+        if (GameManager.instance != null && (GameManager.instance.isPaused || GameManager.instance.isGameOver))
+            return;
+
+        // Di mode TPS, senjata menempel langsung di bone tangan kanan (PeganganSenjata) dan membidik ke crosshair
+        if (cameraMovement != null && !cameraMovement.modeFPS && senjata != null)
+        {
+            Transform socket = modeOverdrive ? peganganAmongUs : peganganNormal;
+            if (socket != null)
             {
+                if (senjata.parent != socket)
+                {
+                    senjata.SetParent(socket, false);
+                    senjata.localScale = senjataBaseScale;
+                }
                 Vector3 titikBidik = cameraMovement.AmbilTitikBidik();
-                Vector3 arah = (titikBidik - senjata.position).normalized;
+                Vector3 arah = (titikBidik - socket.position).normalized;
                 if (arah.sqrMagnitude > 0.001f)
                 {
-                    senjata.rotation = Quaternion.Slerp(senjata.rotation, Quaternion.LookRotation(arah), rotationSpeed * Time.fixedDeltaTime);
+                    Quaternion aimRot = Quaternion.LookRotation(arah);
+                    if (isReloading)
+                    {
+                        aimRot = aimRot * Quaternion.Euler(-10f, -22f, 22f);
+                    }
+                    senjata.rotation = Quaternion.Slerp(senjata.rotation, aimRot, rotationSpeed * Time.deltaTime);
                 }
+                senjata.position = socket.position - senjata.forward * recoilKickZ;
             }
         }
+    }
+
+    public void UpdateSenjataFPP()
+    {
+        if (cameraMovement == null || senjata == null) return;
+        Transform cam = cameraMovement.transform;
+        bool bergerak = Mathf.Abs(lastMoveX) > 0.01f;
+        fppBobTimer += Time.deltaTime * (bergerak ? 10.5f : 2.4f);
+
+        // Gerakan napas / ayunan jalan + getaran halus saat menembak di FPP
+        float swayX = bergerak ? Mathf.Sin(fppBobTimer) * 0.018f : Mathf.Sin(fppBobTimer) * 0.005f;
+        float swayY = bergerak ? Mathf.Abs(Mathf.Cos(fppBobTimer)) * 0.014f : Mathf.Cos(fppBobTimer * 2f) * 0.004f;
+        float jitterX = bodyShakeTimer > 0f ? Random.Range(-0.008f, 0.008f) : 0f;
+        float jitterY = bodyShakeTimer > 0f ? Random.Range(-0.006f, 0.006f) : 0f;
+
+        Vector3 posOffset = fppWeaponOffset + new Vector3(swayX + jitterX, swayY + jitterY, -recoilKickZ * 1.15f);
+        Vector3 rotOffset = new Vector3(-recoilKickZ * 140f, 0f, -lastMoveX * 3.5f);
+
+        // Animasi reload khusus FPP: senjata diangkat & dimiringkan fokus ke kamera agar magazin terlihat jelas
+        if (isReloading)
+        {
+            float t = Mathf.Clamp01((Time.time - mulaiReloadTime) / Mathf.Max(0.01f, reloadTime));
+            float faktorMiring = 0f;
+            float hentakanMasuk = 0f;
+
+            if (t < 0.20f)
+            {
+                faktorMiring = Mathf.SmoothStep(0f, 1f, t / 0.20f);
+            }
+            else if (t < 0.80f)
+            {
+                faktorMiring = 1f;
+                // Hentakan kecil saat magazin baru masuk mengunci
+                if (t > 0.72f)
+                {
+                    hentakanMasuk = Mathf.Sin(((t - 0.72f) / 0.08f) * Mathf.PI) * 0.025f;
+                }
+            }
+            else
+            {
+                faktorMiring = Mathf.SmoothStep(1f, 0f, (t - 0.80f) / 0.20f);
+            }
+
+            posOffset += new Vector3(-0.10f * faktorMiring, 0.04f * faktorMiring + hentakanMasuk, -0.05f * faktorMiring);
+            rotOffset += new Vector3((-15f * faktorMiring) - (hentakanMasuk * 220f), -20f * faktorMiring, 30f * faktorMiring);
+        }
+
+        senjata.position = cam.TransformPoint(posOffset);
+        senjata.rotation = cam.rotation * Quaternion.Euler(rotOffset);
+    }
+
+    void UpdateVisibilitasModel()
+    {
+        bool sembunyi = (cameraMovement != null && cameraMovement.modeFPS);
+        if (sembunyi)
+        {
+            // Lepas dulu Senjata ke Player sebelum menyembunyikan body agar senjata tetap tampil di FPP
+            if (senjata != null && senjata.parent != transform)
+            {
+                senjata.SetParent(transform, true);
+                senjata.localScale = senjataBaseScale;
+            }
+            if (modelPlayer != null) modelPlayer.SetActive(false);
+            if (modelAmongUs != null) modelAmongUs.SetActive(false);
+        }
+        else
+        {
+            if (modelPlayer != null) modelPlayer.SetActive(!modeOverdrive);
+            if (modelAmongUs != null) modelAmongUs.SetActive(modeOverdrive);
+
+            Transform socket = modeOverdrive ? peganganAmongUs : peganganNormal;
+            if (senjata != null && socket != null)
+            {
+                senjata.SetParent(socket, false);
+                senjata.localPosition = Vector3.zero;
+                senjata.localRotation = Quaternion.identity;
+                senjata.localScale = senjataBaseScale;
+            }
+        }
+    }
+
+    Transform CariTransform(Transform root, string nama)
+    {
+        if (root.name == nama) return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform f = CariTransform(root.GetChild(i), nama);
+            if (f != null) return f;
+        }
+        return null;
     }
 
     void CekTembak()
@@ -197,7 +358,10 @@ public class CharacterMovement : MonoBehaviour
             currentAmmo--;
             TembakPeluru(peluruPrefab, bulletSpeed, damageAktif, false);
 
-            if (cameraMovement != null) cameraMovement.TambahRecoil(0.8f);
+            if (cameraMovement != null) cameraMovement.TambahRecoil(0.45f);
+            recoilKickZ = 0.065f;
+            bodyShakeTimer = 0.09f;
+            timerStatusTembak = Mathf.Max(jedaTembak + 0.08f, 0.22f);
             SetAnimTrigger("shootTrigger");
 
             if (currentAmmo <= 0)
@@ -212,7 +376,10 @@ public class CharacterMovement : MonoBehaviour
             int boomDmg = modeOverdrive ? 110 : 75;
             TembakPeluru(peluruBesarPrefab, 36f, boomDmg, true);
 
-            if (cameraMovement != null) cameraMovement.TambahRecoil(3.5f);
+            if (cameraMovement != null) cameraMovement.TambahRecoil(1.4f);
+            recoilKickZ = 0.12f;
+            bodyShakeTimer = 0.16f;
+            timerStatusTembak = 0.28f;
             SetAnimTrigger("shootTrigger");
         }
     }
@@ -241,8 +408,10 @@ public class CharacterMovement : MonoBehaviour
     void MulaiReload()
     {
         isReloading = true;
+        timerStatusTembak = 0f;
         mulaiReloadTime = Time.time;
         selesaiReload = Time.time + reloadTime;
+        SetAnimBool("isShooting", false);
         SetAnimBool("isReloading", true);
     }
 
@@ -259,23 +428,39 @@ public class CharacterMovement : MonoBehaviour
         if (magAktif == null) return;
         float t = Mathf.Clamp01((Time.time - mulaiReloadTime) / Mathf.Max(0.01f, reloadTime));
 
-        // 0..0.38: magazin turun keluar; 0.38..0.68: ganti magazin; 0.68..1.0: magazin masuk kembali
+        // Sinkron dengan tangan kiri ambil magazin dari kantong kiri lalu masukkan ke senjata
         float turun = 0f;
-        if (t < 0.38f)
+        float geserKiri = 0f;
+        if (t < 0.25f)
         {
-            turun = t / 0.38f;
+            // Lepas magazin lama turun
+            turun = t / 0.25f;
         }
-        else if (t < 0.68f)
+        else if (t < 0.58f)
         {
-            turun = 1f;
+            // Tangan kiri mengambil magazin baru dari kantong pinggang kiri
+            turun = 1.15f;
+            geserKiri = -0.35f;
+        }
+        else if (t < 0.85f)
+        {
+            // Tangan kiri mengangkat & memasukkan magazin baru ke senjata
+            float p = (t - 0.58f) / 0.27f;
+            turun = Mathf.Lerp(1.15f, 0f, p);
+            geserKiri = Mathf.Lerp(-0.35f, 0f, p);
+        }
+
+        // Di local space senjata (diputar X=-90, Z=180), bawah = -Z lokal, kiri = +X lokal
+        bool sedangFPS = (cameraMovement != null && cameraMovement.modeFPS);
+        if (sedangFPS)
+        {
+            // Di FPP: magazin keluar lurus ke bawah lalu masuk lurus ke atas dengan jelas di depan kamera
+            magAktif.localPosition = magPosisiAsli + new Vector3(0f, 0f, -0.42f * turun);
         }
         else
         {
-            turun = 1f - ((t - 0.68f) / 0.32f);
+            magAktif.localPosition = magPosisiAsli + new Vector3(-geserKiri, 0f, -0.34f * turun);
         }
-
-        // Di local space model senjata (yang diputar X=-90), arah bawah adalah sumbu Z lokal
-        magAktif.localPosition = magPosisiAsli + new Vector3(0f, 0f, -0.32f * turun);
     }
 
     public int BiayaUpgradeBerikutnya()
@@ -406,8 +591,7 @@ public class CharacterMovement : MonoBehaviour
     public void BukaSkinAmongUs()
     {
         modeOverdrive = true;
-        if (modelPlayer != null) modelPlayer.SetActive(false);
-        if (modelAmongUs != null) modelAmongUs.SetActive(true);
+        UpdateVisibilitasModel();
     }
 
     void UpdateInfoSenjata()

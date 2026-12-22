@@ -54,8 +54,9 @@ public class EnemyMovement : MonoBehaviour
         moveSpeed = moveSpeed * pengaliKecepatan;
         currentHP = maxHP;
 
-        bisaLompat = !isSecretBoss && Random.value < 0.25f;
-        nextJumpTime = Time.time + Random.Range(3.0f, 6.0f);
+        // Warden berlari kontinu di pasir datar agar langkah kaki selalu sinkron dan tidak berhenti
+        bisaLompat = false;
+        nextJumpTime = Time.time + 999f;
 
         if (isSecretBoss)
         {
@@ -271,7 +272,7 @@ public class EnemyMovement : MonoBehaviour
 
         if (rb != null)
         {
-            rb.velocity = Vector3.zero;
+            if (!rb.isKinematic) rb.velocity = Vector3.zero;
             rb.isKinematic = true;
         }
 
