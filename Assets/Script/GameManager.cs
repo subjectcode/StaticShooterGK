@@ -61,7 +61,6 @@ public class GameManager : MonoBehaviour
     void Awake()
     {
         instance = this;
-        SessionScoreManager.EnsureExists();
     }
 
     void Start()
@@ -151,10 +150,7 @@ public class GameManager : MonoBehaviour
         score += didapat;
         poinUpgrade += didapat;
 
-        if (SessionScoreManager.Instance != null)
-        {
-            SessionScoreManager.Instance.SubmitScore(score);
-        }
+        SessionScoreManager.SubmitScore(score);
 
         killDiWave++;
         if (killDiWave >= 8 + wave * 2)
@@ -305,12 +301,11 @@ public class GameManager : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
-        SessionScoreManager mgr = SessionScoreManager.EnsureExists();
-        mgr.SubmitScore(score);
+        SessionScoreManager.SubmitScore(score);
 
         if (panelGameOver != null) panelGameOver.SetActive(true);
         if (finalScoreText != null) finalScoreText.text = "SKOR AKHIR: " + score + " (WAVE " + wave + ")";
-        if (finalHighScoreText != null) finalHighScoreText.text = "SESSION HIGH SCORE: " + mgr.sessionHighScore;
+        if (finalHighScoreText != null) finalHighScoreText.text = "SESSION HIGH SCORE: " + SessionScoreManager.sessionHighScore;
     }
 
     public void MainLagi()

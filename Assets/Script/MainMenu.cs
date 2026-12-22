@@ -11,16 +11,12 @@ public class MainMenu : MonoBehaviour
 
     void OnEnable()
     {
-        SessionScoreManager mgr = SessionScoreManager.EnsureExists();
-        mgr.OnHighScoreChanged += RefreshHighScore;
+        SessionScoreManager.OnHighScoreChanged += RefreshHighScore;
     }
 
     void OnDisable()
     {
-        if (SessionScoreManager.Instance != null)
-        {
-            SessionScoreManager.Instance.OnHighScoreChanged -= RefreshHighScore;
-        }
+        SessionScoreManager.OnHighScoreChanged -= RefreshHighScore;
     }
 
     void Start()
@@ -29,8 +25,7 @@ public class MainMenu : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
-        SessionScoreManager mgr = SessionScoreManager.EnsureExists();
-        RefreshHighScore(mgr.sessionHighScore);
+        RefreshHighScore(SessionScoreManager.sessionHighScore);
 
         if (panelKontrol != null)
         {

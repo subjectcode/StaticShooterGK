@@ -1,44 +1,20 @@
 using System;
 using UnityEngine;
 
-public class SessionScoreManager : MonoBehaviour
+// Menyimpan High Score khusus sesi aktif (reset ke 0 setiap game dibuka ulang, tanpa DontDestroyOnLoad)
+public static class SessionScoreManager
 {
-    public static SessionScoreManager Instance;
+    public static int sessionHighScore = 0;
+    public static event Action<int> OnHighScoreChanged;
 
-    // Reset ke 0 setiap aplikasi dibuka ulang (tidak disimpan ke PlayerPrefs/disk)
-    public int sessionHighScore = 0;
-
-    public event Action<int> OnHighScoreChanged;
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static void InitOnLaunch()
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetOnPlay()
     {
-        EnsureExists();
+        sessionHighScore = 0;
+        OnHighScoreChanged = null;
     }
 
-    public static SessionScoreManager EnsureExists()
-    {
-        if (Instance == null)
-        {
-            GameObject go = new GameObject("SessionScoreManager");
-            Instance = go.AddComponent<SessionScoreManager>();
-            DontDestroyOnLoad(go);
-        }
-        return Instance;
-    }
-
-    void Awake()
-    {
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
-        Instance = this;
-        DontDestroyOnLoad(gameObject);
-    }
-
-    public void SubmitScore(int score)
+    public static void SubmitScore(int score)
     {
         if (score > sessionHighScore)
         {
